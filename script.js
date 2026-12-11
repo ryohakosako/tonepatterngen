@@ -1,5 +1,14 @@
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
+const previewSize = document.getElementById("previewSize");
+const gradientEnabled = document.getElementById("gradientEnabled");
+const gradientControls = document.getElementById("gradientControls");
+const gradientInputs = [...gradientControls.querySelectorAll('input[type="range"]')];
+const [gradientStartSize, gradientEndSize, gradientAngle, gradientStartPosition, gradientEndPosition] =
+    ["gradientStartSize", "gradientEndSize", "gradientAngle", "gradientStartPosition", "gradientEndPosition"]
+        .map(id => document.getElementById(id));
+const rangeInputs = [...document.querySelectorAll('input[type="range"]')];
+const sizeNumber = document.getElementById("sizeNumber");
 
 // ====================
 // 要素
@@ -17,17 +26,8 @@ const gridAngleInput =
 const shapeAngleInput =
     document.getElementById("shapeAngle");
 
-const gridAngleNumber =
-    document.getElementById("gridAngleNumber");
-
-const shapeAngleNumber =
-    document.getElementById("shapeAngleNumber");
-
 const randomRotationInput =
     document.getElementById("randomRotation");
-
-const randomRotationValue =
-    document.getElementById("randomRotationValue");
 
 const colorInput =
     document.getElementById("color");
@@ -35,14 +35,8 @@ const colorInput =
 const colorOpacityInput =
     document.getElementById("colorOpacity");
 
-const colorOpacityValue =
-    document.getElementById("colorOpacityValue");
-
 const shapeOpacityInput =
     document.getElementById("shapeOpacity");
-
-const shapeOpacityValue =
-    document.getElementById("shapeOpacityValue");
 
 const canvasWidthInput =
     document.getElementById("canvasWidth");
@@ -75,9 +69,6 @@ const backgroundImageInput =
 
 const backgroundImageOpacityInput =
     document.getElementById("backgroundImageOpacity");
-
-const backgroundImageOpacityValue =
-    document.getElementById("backgroundImageOpacityValue");
 
 const removeBackgroundImage =
     document.getElementById(
@@ -169,34 +160,16 @@ function setCanvasSize() {
         parseInt(canvasHeightInput.value);
 
 
-    // 表示用Canvas
-    canvas.width =
-        canvasWidth;
+    if (!canvasWidth || !canvasHeight) return;
 
-    canvas.height =
-        canvasHeight;
-
-
-    // 背景画像用Canvas
-    backgroundCanvas.width =
-        canvasWidth;
-
-    backgroundCanvas.height =
-        canvasHeight;
-
-
-    // パターン用Canvas
-    patternCanvas.width =
-        canvasWidth;
-
-    patternCanvas.height =
-        canvasHeight;
-
-
-    // 背景画像がある場合は更新
-    if (backgroundImage) {
-        updateBackgroundCanvas();
+    const resized = canvas.width !== canvasWidth || canvas.height !== canvasHeight;
+    for (const layer of [canvas, backgroundCanvas, patternCanvas]) {
+        if (layer.width !== canvasWidth) layer.width = canvasWidth;
+        if (layer.height !== canvasHeight) layer.height = canvasHeight;
     }
+
+    previewSize.textContent = `${canvas.width} × ${canvas.height} px`;
+    if (resized && backgroundImage) updateBackgroundCanvas();
 }
 
 function drawBackground() {
@@ -322,8 +295,9 @@ function saveSettings() {
         shapeOpacity:
             shapeOpacityInput.value,
 
-        currentShape:
-            currentShape,
+        currentShape,
+        gradientEnabled: gradientEnabled.checked,
+        ...Object.fromEntries(gradientInputs.map(input => [input.id, input.value])),
     };
 
 
@@ -343,8 +317,18 @@ function loadSettings() {
     if (!saved) return;
 
 
-    const settings =
-        JSON.parse(saved);
+    let settings;
+    try {
+        settings = JSON.parse(saved);
+    } catch {
+        return;
+    }
+    if (!settings || typeof settings !== "object") return;
+
+    gradientEnabled.checked = settings.gradientEnabled === true;
+    for (const input of gradientInputs) {
+        if (settings[input.id] !== undefined) input.value = settings[input.id];
+    }
 
 
     if (settings.size !== undefined)
@@ -656,213 +640,96 @@ function drawShape(drawCtx, size, shape) {
 }
 
 
-// ====================
-// 描画
-// ====================
-
-// ====================
-// 描画
-// ====================
-
 function draw() {
+    patternCtx.clearRect(0, 0, patternCanvas.width, patternCanvas.height);
 
-    // ====================
-    // パターンCanvasのサイズ
-    // ====================
+    const size = sizeInput.valueAsNumber;
+    const gap = gapInput.valueAsNumber;
+    const gridAngle = gridAngleInput.valueAsNumber * Math.PI / 180;
+    const shapeAngle = shapeAngleInput.valueAsNumber * Math.PI / 180;
+    const randomAmount = randomRotationInput.valueAsNumber / 100;
+    const cos = Math.cos(gridAngle);
+    const sin = Math.sin(gridAngle);
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
 
-    patternCanvas.width =
-        canvas.width;
+    const useGradient = gradientEnabled.checked;
+    const startSize = gradientStartSize.valueAsNumber;
+    const endSize = gradientEndSize.valueAsNumber;
+    const angle = gradientAngle.valueAsNumber * Math.PI / 180;
+    const directionX = Math.cos(angle);
+    const directionY = Math.sin(angle);
+    // Projection of the canvas corners onto the gradient axis.
+    const halfSpan = cx * Math.abs(directionX) + cy * Math.abs(directionY);
+    const start = halfSpan * (gradientStartPosition.valueAsNumber / 50 - 1);
+    const end = halfSpan * (gradientEndPosition.valueAsNumber / 50 - 1);
+    const span = end - start;
 
-    patternCanvas.height =
-        canvas.height;
+    if (useGradient && startSize === 0 && endSize === 0) {
+        drawBackground();
+        return;
+    }
 
+    // A rotated shape fits within the diagonal of its nominal square.
+    const margin = (useGradient ? Math.max(startSize, endSize) : size) * Math.SQRT1_2;
+    patternCtx.fillStyle = colorInput.value;
+    patternCtx.globalAlpha = (currentShape.startsWith("image-")
+        ? shapeOpacityInput.valueAsNumber : colorOpacityInput.valueAsNumber) / 100;
 
-    // パターンCanvasをクリア
-    patternCtx.clearRect(
-        0,
-        0,
-        patternCanvas.width,
-        patternCanvas.height
-    );
+    const maxX = Math.ceil(canvas.width / gap);
+    const maxY = Math.ceil(canvas.height / gap);
 
+    for (let ix = -maxX; ix <= maxX; ix++) {
+        const x = ix * gap;
 
-    // ====================
-    // パターン設定
-    // ====================
-
-    const size =
-        parseInt(sizeInput.value);
-
-    const gap =
-        parseInt(gapInput.value);
-
-    const gridAngle =
-        parseInt(gridAngleInput.value)
-        * Math.PI / 180;
-
-    const shapeAngle =
-        parseInt(shapeAngleInput.value)
-        * Math.PI / 180;
-
-    const randomAmount =
-        parseInt(randomRotationInput.value)
-        / 100;
-
-    const color =
-        colorInput.value;
-
-
-    // ====================
-    // 並び角度
-    // ====================
-
-    const cos =
-        Math.cos(gridAngle);
-
-    const sin =
-        Math.sin(gridAngle);
-
-
-    // ====================
-    // パターンの色
-    // ====================
-
-    const colorOpacity =
-        parseInt(
-            colorOpacityInput.value
-        ) / 100;
-
-    patternCtx.globalAlpha =
-        colorOpacity;
-
-    patternCtx.fillStyle =
-        color;
-
-
-    // キャンバス中央
-    const cx =
-        patternCanvas.width / 2;
-
-    const cy =
-        patternCanvas.height / 2;
-
-
-    // ====================
-    // パターン生成
-    // ====================
-
-    const maxX =
-        Math.ceil(patternCanvas.width / gap);
-
-    const maxY =
-        Math.ceil(patternCanvas.height / gap);
-
-    for (
-        let ix = -maxX;
-        ix <= maxX;
-        ix++
-    ) {
-
-        for (
-            let iy = -maxY;
-            iy <= maxY;
-            iy++
-        ) {
-
-            const x = ix * gap;
+        for (let iy = -maxY; iy <= maxY; iy++) {
             const y = iy * gap;
+            const rx = x * cos - y * sin;
+            const ry = x * sin + y * cos;
 
-            // 並びを回転
-            const rx =
-                x * cos -
-                y * sin;
+            if (Math.abs(rx) > cx + margin || Math.abs(ry) > cy + margin) continue;
 
-            const ry =
-                x * sin +
-                y * cos;
-
-
-            patternCtx.save();
-
-
-            // 図形の位置
-            patternCtx.translate(
-                cx + rx,
-                cy + ry
-            );
-
-
-            // ====================
-            // 図形角度
-            // ====================
-
-            let rotation =
-                shapeAngle;
-
-
-            // ランダム回転
-            rotation +=
-                (Math.random() * 2 - 1)
-                * Math.PI
-                * randomAmount;
-
-
-            patternCtx.rotate(
-                rotation
-            );
-
-
-            // ====================
-            // 図形の透明度
-            // ====================
-
-            if (
-                currentShape.startsWith(
-                    "image-"
-                )
-            ) {
-
-                patternCtx.globalAlpha =
-                    parseInt(
-                        shapeOpacityInput.value
-                    ) / 100;
-
-            } else {
-
-                patternCtx.globalAlpha =
-                    parseInt(
-                        colorOpacityInput.value
-                    ) / 100;
+            let shapeSize = size;
+            if (useGradient) {
+                const projection = rx * directionX + ry * directionY;
+                const t = span === 0
+                    ? Number(projection >= start)
+                    : Math.max(0, Math.min(1, (projection - start) / span));
+                shapeSize = startSize + (endSize - startSize) * t;
+                if (shapeSize === 0) continue;
             }
 
-
-            // ====================
-            // 図形を描画
-            // ====================
-
-            drawShape(
-                patternCtx,
-                size,
-                currentShape
-            );
-
-
+            patternCtx.save();
+            patternCtx.translate(cx + rx, cy + ry);
+            const rotation = randomAmount
+                ? shapeAngle + (Math.random() * 2 - 1) * Math.PI * randomAmount
+                : shapeAngle;
+            if (rotation) patternCtx.rotate(rotation);
+            drawShape(patternCtx, shapeSize, currentShape);
             patternCtx.restore();
         }
     }
 
-
-    // ====================
-    // 背景＋パターンを表示
-    // ====================
-
     drawBackground();
+    ctx.drawImage(patternCanvas, 0, 0);
+}
 
-    ctx.drawImage(
-        patternCanvas,
-        0,
-        0
-    );
+function render() {
+    if (canvasWidthInput.validity.valid && canvasHeightInput.validity.valid) {
+        setCanvasSize();
+    }
+    transparentBackgroundButton.setAttribute("aria-pressed", String(transparentBackground));
+    draw();
+}
+
+let drawFrame = null;
+
+function requestDraw() {
+    if (drawFrame !== null) return;
+    drawFrame = requestAnimationFrame(() => {
+        drawFrame = null;
+        render();
+    });
 }
 
 
@@ -871,30 +738,14 @@ function draw() {
 // ====================
 
 function selectShape(button, shape) {
-
-    currentShape =
-        shape;
-
-
-    // 選択状態をリセット
-    document
-        .querySelectorAll(".shape-button")
-        .forEach(button => {
-
-            button.classList.remove(
-                "selected"
-            );
-
-        });
-
-
-    // 選択中の図形を強調
-    button.classList.add(
-        "selected"
-    );
-
-
-    draw();
+    currentShape = shape;
+    for (const item of shapePalette.querySelectorAll("[data-shape]")) {
+        const selected = item === button;
+        item.classList.toggle("selected", selected);
+        item.setAttribute("aria-pressed", String(selected));
+    }
+    requestDraw();
+    saveSettings();
 }
 
 
@@ -929,23 +780,9 @@ shapePalette.addEventListener(
             // ボタンを削除
             button.remove();
 
-            // 削除した画像が現在選択中なら円に戻す
             if (currentShape === shape) {
-
-                const selectedButton =
-                    shapePalette.querySelector(
-                        `[data-shape="${currentShape}"]`
-                    );
-
-                if (selectedButton) {
-                    selectedButton.classList.add(
-                        "selected"
-                    );
-                }
+                selectShape(shapePalette.querySelector('[data-shape="circle"]'), "circle");
             }
-
-            draw();
-
             return;
         }
 
@@ -1020,8 +857,9 @@ imageInput.addEventListener(
                     "button"
                 );
 
-            button.className =
-                "shape-button image-button";
+            button.className = "shape-button image-button";
+            button.type = "button";
+            button.setAttribute("aria-label", file.name);
 
             const deleteButton =
                 document.createElement("span");
@@ -1031,10 +869,6 @@ imageInput.addEventListener(
 
             deleteButton.textContent =
                 "×";
-
-            button.appendChild(
-                deleteButton
-            );
 
             button.dataset.shape =
                 "image-" + index;
@@ -1046,8 +880,8 @@ imageInput.addEventListener(
                     "img"
                 );
 
-            thumbnail.src =
-                image.src;
+            thumbnail.src = image.src;
+            thumbnail.alt = "";
 
 
             button.appendChild(
@@ -1087,138 +921,87 @@ imageInput.addEventListener(
 // リアルタイム更新
 // ====================
 
-const controls = [
-    sizeInput,
-    gapInput,
-    gridAngleInput,
-    shapeAngleInput,
-    randomRotationInput,
-    colorInput,
-    colorOpacityInput,
-    shapeOpacityInput,
-    patternBackgroundInput,
-    backgroundImageOpacityInput,
-    canvasWidthInput,
-    canvasHeightInput
-];
+loadSettings();
 
-controls.forEach(control => {
+function syncGradientControls() {
+    gradientControls.disabled = !gradientEnabled.checked;
+    sizeInput.disabled = gradientEnabled.checked;
+    sizeNumber.disabled = gradientEnabled.checked;
+}
 
-    control.addEventListener(
-        "input",
-        () => {
+for (const input of rangeInputs) {
+    const number = document.getElementById(input.id + "Number");
+    number.value = input.value;
 
-            // パターン背景色を変更したら透明解除
-            if (control === patternBackgroundInput) {
-                transparentBackground = false;
-            }
+    input.addEventListener("input", () => {
+        number.value = input.value;
+        requestDraw();
+        saveSettings();
+    });
 
+    number.addEventListener("input", () => {
+        if (!number.validity.valid || number.value === "") return;
+        input.value = number.value;
+        requestDraw();
+        saveSettings();
+    });
 
-            // Canvasサイズが変更されたときだけ
-            // Canvasサイズを更新
-            if (
-                control === canvasWidthInput ||
-                control === canvasHeightInput
-            ) {
-                setCanvasSize();
-            }
+    number.addEventListener("change", () => {
+        if (number.value !== "") input.value = number.value;
+        number.value = input.value;
+        requestDraw();
+        saveSettings();
+    });
+}
 
-
-            gridAngleNumber.value =
-                gridAngleInput.value;
-
-            shapeAngleNumber.value =
-                shapeAngleInput.value;
-
-            randomRotationValue.textContent =
-                randomRotationInput.value + "%";
-
-            colorOpacityValue.textContent =
-                colorOpacityInput.value + "%";
-
-            shapeOpacityValue.textContent =
-                shapeOpacityInput.value + "%";
-
-
-            draw();
-
-            saveSettings();
-        }
-    );
+gradientEnabled.addEventListener("change", () => {
+    syncGradientControls();
+    requestDraw();
+    saveSettings();
 });
 
-transparentBackgroundButton.addEventListener(
-    "click",
-    () => {
+for (const input of [colorInput, patternBackgroundInput]) {
+    input.addEventListener("input", () => {
+        if (input === patternBackgroundInput) transparentBackground = false;
+        requestDraw();
+        saveSettings();
+    });
+}
 
-        transparentBackground = true;
+for (const input of [canvasWidthInput, canvasHeightInput]) {
+    input.addEventListener("input", () => {
+        if (!input.validity.valid || input.value === "") return;
+        if (!canvasWidthInput.valueAsNumber || !canvasHeightInput.valueAsNumber) return;
+        requestDraw();
+        saveSettings();
+    });
+    input.addEventListener("change", () => {
+        const current = input === canvasWidthInput ? canvas.width : canvas.height;
+        const value = input.value === "" ? current : Math.round(input.valueAsNumber);
+        input.value = Math.max(1, Math.min(5000, value));
+        requestDraw();
+        saveSettings();
+    });
+}
 
-        draw();
-    }
-);
+document.getElementById("swapCanvasSize").addEventListener("click", () => {
+    const width = canvasWidthInput.validity.valid && canvasWidthInput.value !== ""
+        ? canvasWidthInput.value : canvas.width;
+    const height = canvasHeightInput.validity.valid && canvasHeightInput.value !== ""
+        ? canvasHeightInput.value : canvas.height;
 
-// ====================
-// 数字入力 → スライダー
-// ====================
+    canvasWidthInput.value = height;
+    canvasHeightInput.value = width;
+    setCanvasSize();
+    requestDraw();
+    saveSettings();
+});
 
-gridAngleNumber.addEventListener(
-    "input",
-    () => {
-
-        let value =
-            parseInt(
-                gridAngleNumber.value
-            );
-
-        if (isNaN(value)) return;
-
-
-        value =
-            Math.max(
-                0,
-                Math.min(
-                    360,
-                    value
-                )
-            );
-
-
-        gridAngleInput.value =
-            value;
-
-        draw();
-    }
-);
-
-
-shapeAngleNumber.addEventListener(
-    "input",
-    () => {
-
-        let value =
-            parseInt(
-                shapeAngleNumber.value
-            );
-
-        if (isNaN(value)) return;
-
-
-        value =
-            Math.max(
-                0,
-                Math.min(
-                    360,
-                    value
-                )
-            );
-
-
-        shapeAngleInput.value =
-            value;
-
-        draw();
-    }
-);
+transparentBackgroundButton.addEventListener("click", () => {
+    transparentBackground = true;
+    requestDraw();
+    saveSettings();
+});
 
 removeBackgroundImage.addEventListener(
     "click",
@@ -1235,7 +1018,7 @@ removeBackgroundImage.addEventListener(
             backgroundCanvas.height
         );
 
-        draw();
+        requestDraw();
     }
 );
 
@@ -1272,32 +1055,16 @@ backgroundImageInput.addEventListener(
             transparentBackground =
                 false;
 
-            canvas.classList.remove(
-                "transparent"
-            );
-
-            // Canvasサイズを反映
+            canvas.classList.remove("transparent");
+            const sameSize = canvas.width === image.naturalWidth && canvas.height === image.naturalHeight;
             setCanvasSize();
-
-            // 背景画像を準備
-            updateBackgroundCanvas();
-
-            draw();
+            if (sameSize) updateBackgroundCanvas();
+            requestDraw();
+            saveSettings();
         };
 
         image.src =
             URL.createObjectURL(file);
-    }
-);
-
-backgroundImageOpacityInput.addEventListener(
-    "input",
-    () => {
-
-        backgroundImageOpacityValue.textContent =
-            backgroundImageOpacityInput.value + "%";
-
-        draw();
     }
 );
 
@@ -1309,8 +1076,13 @@ downloadButton.addEventListener(
     "click",
     () => {
 
-        const link =
-            document.createElement("a");
+        if (drawFrame !== null) {
+            cancelAnimationFrame(drawFrame);
+            drawFrame = null;
+            render();
+        }
+
+        const link = document.createElement("a");
 
 
         link.download =
@@ -1351,47 +1123,9 @@ resetSettingsButton.addEventListener(
 // 初期表示
 // ====================
 
-const circleButton =
-    shapePalette.querySelector(
-        '[data-shape="circle"]'
-    );
-
-
-// 保存した設定を読み込む
-loadSettings();
-
-
-// 表示を保存設定に合わせる
-if (circleButton) {
-    circleButton.classList.add(
-        "selected"
-    );
-}
-
-loadSettings();
-
-gridAngleNumber.value =
-    gridAngleInput.value;
-
-shapeAngleNumber.value =
-    shapeAngleInput.value;
-
-randomRotationValue.textContent =
-    randomRotationInput.value + "%";
-
-colorOpacityValue.textContent =
-    colorOpacityInput.value + "%";
-
-shapeOpacityValue.textContent =
-    shapeOpacityInput.value + "%";
-
-backgroundImageOpacityValue.textContent =
-    backgroundImageOpacityInput.value + "%";
-
-
-// Canvasサイズを反映
+syncGradientControls();
+const selectedButton = shapePalette.querySelector(`[data-shape="${currentShape}"]`);
+selectedButton.classList.add("selected");
+selectedButton.setAttribute("aria-pressed", "true");
 setCanvasSize();
-
-
-// 描画
-draw();
+render();

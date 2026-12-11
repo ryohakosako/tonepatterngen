@@ -1,166 +1,194 @@
 <!DOCTYPE html>
-
 <html lang="ja">
-
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
   <title>トーンパターンジェネレーター</title>
-
   <link rel="stylesheet" href="style.css">
 </head>
-
 <body>
-
-  <div class="editor-layout">
+  <header class="editor-header">
+    <h1>トーンパターンジェネレーター</h1>
+    <div class="actions">
+      <button type="button" id="resetSettings">リセット</button>
+      <button type="button" id="download">PNGを保存</button>
+    </div>
+  </header>
+  <main class="editor-layout">
     <div class="controls">
-
-      <label>
-        サイズ：
-        <input type="range" id="size" min="5" max="700" value="20">
-      </label>
-
-      <label>
-        間隔：
-        <input type="range" id="gap" min="10" max="700" value="50">
-      </label>
-
-      <label>
-        並び角度：
-        <input type="range" id="gridAngle" min="0" max="360" value="0">
-        <input type="number" id="gridAngleNumber" min="0" max="360" value="0">°
-      </label>
-
-      <label>
-        図形角度：
-        <input type="range" id="shapeAngle" min="0" max="360" value="0">
-        <input type="number" id="shapeAngleNumber" min="0" max="360" value="0">°
-      </label>
-
-      <label>
-        ランダム度：
-        <input type="range" id="randomRotation" min="0" max="100" value="0">
-        <span id="randomRotationValue">0%</span>
-      </label>
-
-      <label class="setting-row">
-        <span>色：</span>
-
-        <span class="setting-control">
-          <input type="color" id="color" value="#000000">
-        </span>
-      </label>
-
-      <label class="setting-row">
-        <span>色の不透明度：</span>
-
-        <span class="setting-control">
-          <input type="range" id="colorOpacity" min="0" max="100" value="100">
-
-          <span id="colorOpacityValue">100%</span>
-        </span>
-      </label>
-
-      <label class="setting-row">
-        <span>画像の不透明度：</span>
-
-        <span class="setting-control">
-          <input type="range" id="shapeOpacity" min="0" max="100" value="100">
-
-          <span id="shapeOpacityValue">100%</span>
-        </span>
-      </label>
-
-      <!-- ==================== -->
-      <!-- 図形選択 -->
-      <!-- ==================== -->
-
-      <div class="shape-section">
-
-        <div id="shapePalette" class="shape-palette">
-
-          <button class="shape-button selected" data-shape="circle">
-            ●
-          </button>
-
-          <button class="shape-button" data-shape="square">
-            ■
-          </button>
-
-          <button class="shape-button" data-shape="heart">
-            ♥
-          </button>
-
-          <button class="shape-button" data-shape="star">
-            ★
-          </button>
-
-          <button class="shape-button" data-shape="triangle">
-            ▲
-          </button>
-
-          <button id="addImageButton" class="shape-button add-button">
-            ＋
-          </button>
-
+      <section class="panel" aria-labelledby="shape-heading">
+        <h2 id="shape-heading">図形</h2>
+        <div id="shapePalette" class="shape-palette" role="group" aria-label="図形の選択">
+          <button type="button" class="shape-button" data-shape="circle" aria-label="丸" aria-pressed="false">●</button>
+          <button type="button" class="shape-button" data-shape="square" aria-label="四角" aria-pressed="false">■</button>
+          <button type="button" class="shape-button" data-shape="heart" aria-label="ハート" aria-pressed="false">♥</button>
+          <button type="button" class="shape-button" data-shape="star" aria-label="星" aria-pressed="false">★</button>
+          <button type="button" class="shape-button" data-shape="triangle" aria-label="三角" aria-pressed="false">▲</button>
+          <button type="button" id="addImageButton" class="shape-button add-button" aria-label="図形画像を追加" title="図形画像を追加">＋</button>
         </div>
-
         <input type="file" id="imageInput" accept="image/*" hidden>
+          <div class="setting-row">
+            <label for="size">サイズ</label>
+            <input type="range" id="size" min="5" max="700" value="20">
+            <div class="number-field">
+              <input type="number" id="sizeNumber" min="5" max="700" value="20" aria-label="サイズ（px）">
+              <span aria-hidden="true">px</span>
+            </div>
+          </div>
+          <div class="setting-row">
+            <label for="shapeAngle">図形角度</label>
+            <input type="range" id="shapeAngle" min="0" max="360" value="0">
+            <div class="number-field">
+              <input type="number" id="shapeAngleNumber" min="0" max="360" value="0" aria-label="図形角度（°）">
+              <span aria-hidden="true">°</span>
+            </div>
+          </div>
+          <div class="setting-row">
+            <label for="randomRotation">ランダム回転</label>
+            <input type="range" id="randomRotation" min="0" max="100" value="0">
+            <div class="number-field">
+              <input type="number" id="randomRotationNumber" min="0" max="100" value="0" aria-label="ランダム回転（%）">
+              <span aria-hidden="true">%</span>
+            </div>
+          </div>
+      </section>
 
-      </div>
+      <section class="panel" aria-labelledby="layout-heading">
+        <h2 id="layout-heading">並び</h2>
+          <div class="setting-row">
+            <label for="gap">中心間隔</label>
+            <input type="range" id="gap" min="10" max="700" value="50">
+            <div class="number-field">
+              <input type="number" id="gapNumber" min="10" max="700" value="50" aria-label="中心間隔（px）">
+              <span aria-hidden="true">px</span>
+            </div>
+          </div>
+          <div class="setting-row">
+            <label for="gridAngle">並び角度</label>
+            <input type="range" id="gridAngle" min="0" max="360" value="0">
+            <div class="number-field">
+              <input type="number" id="gridAngleNumber" min="0" max="360" value="0" aria-label="並び角度（°）">
+              <span aria-hidden="true">°</span>
+            </div>
+          </div>
+      </section>
 
-      <label>
-        背景色：
-        <input type="color" id="patternBackground" value="#ffffff">
-        <button type="button" id="transparentBackground">透明</button>
-      </label>
+      <section class="panel" aria-labelledby="gradient-heading">
+        <div class="panel-heading">
+          <h2 id="gradient-heading">サイズグラデーション</h2>
+          <label class="toggle"><input type="checkbox" id="gradientEnabled"> 有効</label>
+        </div>
+        <fieldset id="gradientControls" aria-labelledby="gradient-heading" disabled>
+          <div class="setting-row">
+            <label for="gradientStartSize">開始サイズ</label>
+            <input type="range" id="gradientStartSize" min="0" max="700" value="60">
+            <div class="number-field">
+              <input type="number" id="gradientStartSizeNumber" min="0" max="700" value="60" aria-label="開始サイズ（px）">
+              <span aria-hidden="true">px</span>
+            </div>
+          </div>
+          <div class="setting-row">
+            <label for="gradientEndSize">終了サイズ</label>
+            <input type="range" id="gradientEndSize" min="0" max="700" value="5">
+            <div class="number-field">
+              <input type="number" id="gradientEndSizeNumber" min="0" max="700" value="5" aria-label="終了サイズ（px）">
+              <span aria-hidden="true">px</span>
+            </div>
+          </div>
+          <div class="setting-row">
+            <label for="gradientAngle">方向</label>
+            <input type="range" id="gradientAngle" min="0" max="360" value="0">
+            <div class="number-field">
+              <input type="number" id="gradientAngleNumber" min="0" max="360" value="0" aria-label="方向（°）">
+              <span aria-hidden="true">°</span>
+            </div>
+          </div>
+          <div class="setting-row">
+            <label for="gradientStartPosition">開始位置</label>
+            <input type="range" id="gradientStartPosition" min="0" max="100" value="0">
+            <div class="number-field">
+              <input type="number" id="gradientStartPositionNumber" min="0" max="100" value="0" aria-label="開始位置（%）">
+              <span aria-hidden="true">%</span>
+            </div>
+          </div>
+          <div class="setting-row">
+            <label for="gradientEndPosition">終了位置</label>
+            <input type="range" id="gradientEndPosition" min="0" max="100" value="100">
+            <div class="number-field">
+              <input type="number" id="gradientEndPositionNumber" min="0" max="100" value="100" aria-label="終了位置（%）">
+              <span aria-hidden="true">%</span>
+            </div>
+          </div>
+          <p class="field-note">0°は左から右。位置は方向に沿ったキャンバスの端からの割合です。</p>
+        </fieldset>
+      </section>
 
-      <label class="setting-row">
-        <span>背景画像：</span>
-        <span class="setting-control">
+      <section class="panel" aria-labelledby="color-heading">
+        <h2 id="color-heading">図形の色</h2>
+        <div class="inline-row">
+          <label for="color">色</label>
+          <input type="color" id="color" value="#000000">
+        </div>
+          <div class="setting-row">
+            <label for="colorOpacity">色の不透明度</label>
+            <input type="range" id="colorOpacity" min="0" max="100" value="100">
+            <div class="number-field">
+              <input type="number" id="colorOpacityNumber" min="0" max="100" value="100" aria-label="色の不透明度（%）">
+              <span aria-hidden="true">%</span>
+            </div>
+          </div>
+          <div class="setting-row">
+            <label for="shapeOpacity">画像の不透明度</label>
+            <input type="range" id="shapeOpacity" min="0" max="100" value="100">
+            <div class="number-field">
+              <input type="number" id="shapeOpacityNumber" min="0" max="100" value="100" aria-label="画像の不透明度（%）">
+              <span aria-hidden="true">%</span>
+            </div>
+          </div>
+      </section>
+
+      <section class="panel" aria-labelledby="background-heading">
+        <h2 id="background-heading">背景</h2>
+        <div class="inline-row">
+          <label for="patternBackground">背景色</label>
+          <input type="color" id="patternBackground" value="#ffffff">
+          <button type="button" id="transparentBackground" aria-pressed="true">透明</button>
+        </div>
+        <div class="inline-row">
+          <label for="backgroundImageInput">背景画像</label>
           <input type="file" id="backgroundImageInput" accept="image/*">
+          <button type="button" id="removeBackgroundImage">消去</button>
+        </div>
+          <div class="setting-row">
+            <label for="backgroundImageOpacity">画像の不透明度</label>
+            <input type="range" id="backgroundImageOpacity" min="0" max="100" value="100">
+            <div class="number-field">
+              <input type="number" id="backgroundImageOpacityNumber" min="0" max="100" value="100" aria-label="画像の不透明度（%）">
+              <span aria-hidden="true">%</span>
+            </div>
+          </div>
+      </section>
 
-          <button type="button" id="removeBackgroundImage">
-            消去
-          </button>
-        </span>
-      </label>
+      <section class="panel" aria-labelledby="canvas-heading">
+        <h2 id="canvas-heading">キャンバス</h2>
+        <div class="canvas-size">
+          <label>幅 <input type="number" id="canvasWidth" min="1" max="5000" value="400"> px</label>
+          <label>高さ <input type="number" id="canvasHeight" min="1" max="5000" value="400"> px</label>
+          <button type="button" id="swapCanvasSize" aria-label="幅と高さを入れ替える" title="幅と高さを入れ替える">⇄</button>
+        </div>
+      </section>
+    </div>
 
-      <label>
-        背景画像の不透明度：
-        <input type="range" id="backgroundImageOpacity" min="0" max="100" value="100">
-        <span id="backgroundImageOpacityValue">100%</span>
-      </label>
-
-      <div class="canvas-size">
-
-        <label>
-          幅：
-          <input type="number" id="canvasWidth" min="1" max="5000" value="400">
-          px
-        </label>
-
-        <label>
-          高さ：
-          <input type="number" id="canvasHeight" min="1" max="5000" value="400">
-          px
-        </label>
-
+    <section class="preview" aria-labelledby="preview-heading">
+      <div class="preview-heading">
+        <h2 id="preview-heading">プレビュー</h2>
+        <output id="previewSize">400 × 400 px</output>
       </div>
-
-      <button id="download">保存</button>
-      <button id="resetSettings">リセット</button>
-    </div>
-
-    <div class="canvas-area">
-      <canvas id="canvas"></canvas>
-    </div>
-
-  </div>
-
+      <div class="canvas-area">
+        <canvas id="canvas" aria-label="パターンのプレビュー"></canvas>
+      </div>
+    </section>
+  </main>
   <script src="script.js"></script>
-
 </body>
-
 </html>
