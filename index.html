@@ -16,6 +16,21 @@
   </header>
   <main class="editor-layout">
     <div class="controls">
+      <section class="panel" aria-labelledby="pattern-scale-heading">
+        <div class="panel-heading">
+          <h2 id="pattern-scale-heading">全体倍率</h2>
+          <button type="button" id="resetPatternScale">100%に戻す</button>
+        </div>
+        <div class="setting-row">
+          <label for="patternScale">倍率</label>
+          <input type="range" id="patternScale" min="25" max="400" value="100">
+          <div class="number-field">
+            <input type="number" id="patternScaleNumber" min="25" max="400" value="100" aria-label="全体倍率（%）">
+            <span aria-hidden="true">%</span>
+          </div>
+        </div>
+      </section>
+
       <section class="panel" aria-labelledby="shape-heading">
         <h2 id="shape-heading">図形</h2>
         <div id="shapePalette" class="shape-palette" role="group" aria-label="図形の選択">

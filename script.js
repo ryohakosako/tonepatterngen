@@ -8,6 +8,7 @@ const [gradientStartSize, gradientEndSize, gradientAngle, gradientStartPosition,
     ["gradientStartSize", "gradientEndSize", "gradientAngle", "gradientStartPosition", "gradientEndPosition"]
         .map(id => document.getElementById(id));
 const rangeInputs = [...document.querySelectorAll('input[type="range"]')];
+const patternScale = document.getElementById("patternScale");
 const shapeScaleX = document.getElementById("shapeScaleX");
 const shapeScaleY = document.getElementById("shapeScaleY");
 const lockShapeRatio = document.getElementById("lockShapeRatio");
@@ -308,6 +309,7 @@ function saveSettings() {
             shapeOpacityInput.value,
 
         currentShape,
+        patternScale: patternScale.value,
         shapeScaleX: shapeScaleX.value,
         shapeScaleY: shapeScaleY.value,
         lockShapeRatio: lockShapeRatio.checked,
@@ -346,6 +348,7 @@ function loadSettings() {
     }
     if (!settings || typeof settings !== "object") return;
 
+    if (settings.patternScale !== undefined) patternScale.value = settings.patternScale;
     if (settings.shapeScaleX !== undefined) shapeScaleX.value = settings.shapeScaleX;
     if (settings.shapeScaleY !== undefined) shapeScaleY.value = settings.shapeScaleY;
     lockShapeRatio.checked = settings.lockShapeRatio === true;
@@ -677,8 +680,9 @@ function drawShape(drawCtx, size, shape) {
 function draw() {
     patternCtx.clearRect(0, 0, patternCanvas.width, patternCanvas.height);
 
-    const size = sizeInput.valueAsNumber;
-    const gap = gapInput.valueAsNumber;
+    const overallScale = patternScale.valueAsNumber / 100;
+    const size = sizeInput.valueAsNumber * overallScale;
+    const gap = gapInput.valueAsNumber * overallScale;
     const gapX = gap * (linkGapToShape.checked ? shapeScaleX : gapScaleX).valueAsNumber / 100;
     const gapY = gap * (linkGapToShape.checked ? shapeScaleY : gapScaleY).valueAsNumber / 100;
     effectiveGap.textContent = `実際の間隔　横 ${gapFormatter.format(gapX)} px ／ 縦 ${gapFormatter.format(gapY)} px`;
@@ -691,8 +695,8 @@ function draw() {
     const cy = canvas.height / 2;
 
     const useGradient = gradientEnabled.checked;
-    const startSize = gradientStartSize.valueAsNumber;
-    const endSize = gradientEndSize.valueAsNumber;
+    const startSize = gradientStartSize.valueAsNumber * overallScale;
+    const endSize = gradientEndSize.valueAsNumber * overallScale;
     const angle = gradientAngle.valueAsNumber * Math.PI / 180;
     const directionX = Math.cos(angle);
     const directionY = Math.sin(angle);
@@ -1053,6 +1057,11 @@ shapeRatioForm.addEventListener("submit", event => {
     lockedShapeRatio = vertical / horizontal;
     document.getElementById("shapeScaleXNumber").value = shapeScaleX.value;
     syncRange(shapeScaleY);
+});
+
+document.getElementById("resetPatternScale").addEventListener("click", () => {
+    patternScale.value = "100";
+    syncRange(patternScale);
 });
 
 document.getElementById("resetShapeScale").addEventListener("click", () => {
