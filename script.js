@@ -96,10 +96,11 @@ const removeBackgroundImage =
 let currentShape = "circle";
 
 // 追加画像
-let customImages = [];
+const customImages = new Map();
 
 // 背景画像
 let backgroundImage = null;
+let backgroundImageSaved = false;
 
 // 背景画像専用Canvas
 const backgroundCanvas =
@@ -425,7 +426,8 @@ function loadSettings() {
         settings.currentShape === "square" ||
         settings.currentShape === "heart" ||
         settings.currentShape === "star" ||
-        settings.currentShape === "triangle"
+        settings.currentShape === "triangle" ||
+        (typeof settings.currentShape === "string" && /^image-db-\d+$/.test(settings.currentShape))
     ) {
         currentShape =
             settings.currentShape;
@@ -622,8 +624,7 @@ function drawShape(drawCtx, size, shape) {
     // ====================
 
     if (shape.startsWith("image-")) {
-        const index = parseInt(shape.replace("image-", ""));
-        const image = customImages[index];
+        const image = customImages.get(shape)?.image;
         if (!image) return;
 
         const imageWidth = image.naturalWidth;
@@ -786,17 +787,148 @@ function requestDraw() {
 // 図形選択
 // ====================
 
-function selectShape(button, shape) {
+function updateShapeSelection(button, shape) {
     currentShape = shape;
     for (const item of shapePalette.querySelectorAll("[data-shape]")) {
         const selected = item === button;
         item.classList.toggle("selected", selected);
         item.setAttribute("aria-pressed", String(selected));
     }
+}
+
+function selectShape(button, shape) {
+    updateShapeSelection(button, shape);
     requestDraw();
     saveSettings();
 }
 
+const IMAGE_STORE = "images";
+const BACKGROUND_KEY = "background";
+let imageDatabase;
+let imageWork = Promise.resolve();
+let nextSessionImage = 0;
+let resetting = false;
+const imageStatus = document.getElementById("imageStatus");
+
+function openImageDatabase() {
+    if (!imageDatabase) {
+        imageDatabase = new Promise((resolve, reject) => {
+            const request = indexedDB.open("tone-pattern-generator-images", 1);
+            request.onupgradeneeded = () => request.result.createObjectStore(IMAGE_STORE, { keyPath: "id", autoIncrement: true });
+            request.onsuccess = () => {
+                const database = request.result;
+                database.onversionchange = () => {
+                    database.close();
+                    imageDatabase = null;
+                };
+                resolve(database);
+            };
+            request.onerror = () => reject(request.error);
+        }).catch(error => {
+            imageDatabase = null;
+            throw error;
+        });
+    }
+    return imageDatabase;
+}
+
+async function imageTransaction(mode, action) {
+    const database = await openImageDatabase();
+    return new Promise((resolve, reject) => {
+        const transaction = database.transaction(IMAGE_STORE, mode);
+        const request = action(transaction.objectStore(IMAGE_STORE));
+        transaction.oncomplete = () => resolve(request.result);
+        transaction.onabort = () => reject(transaction.error);
+    });
+}
+
+function queueImageWork(action) {
+    imageWork = imageWork.then(async () => {
+        imageStatus.textContent = "";
+        await action();
+    }).catch(() => {
+        imageStatus.textContent = "画像の読み込みまたは保存ができませんでした。";
+    });
+}
+
+async function decodeStoredImage(blob) {
+    const url = URL.createObjectURL(blob);
+    const image = new Image();
+    image.src = url;
+    try {
+        await image.decode();
+        return image;
+    } catch (error) {
+        URL.revokeObjectURL(url);
+        throw error;
+    }
+}
+
+async function addShapeImage(file) {
+    const image = await decodeStoredImage(file);
+    const record = { blob: file, name: file.name };
+    try {
+        record.id = await imageTransaction("readwrite", store => store.add(record));
+    } catch {
+        record.id = null;
+        imageStatus.textContent = "図形画像を保存できませんでした。このページを開いている間は使用できます。";
+    }
+    const button = addImageToPalette(record, image);
+    selectShape(button, button.dataset.shape);
+}
+
+function addImageToPalette(record, image) {
+    const shape = record.id === null ? `image-session-${++nextSessionImage}` : `image-db-${record.id}`;
+    customImages.set(shape, { image, id: record.id });
+
+    const button = document.createElement("button");
+    button.className = "shape-button image-button";
+    button.type = "button";
+    button.dataset.shape = shape;
+    button.setAttribute("aria-label", record.name);
+    button.setAttribute("aria-pressed", "false");
+
+    image.alt = "";
+    const remove = document.createElement("span");
+    remove.className = "delete-image";
+    remove.textContent = "×";
+    button.append(image, remove);
+    shapePalette.insertBefore(button, addImageButton);
+    return button;
+}
+
+async function restoreImages() {
+    let records = [];
+    let failed = false;
+    try {
+        records = await imageTransaction("readonly", store => store.getAll());
+    } catch {
+        failed = true;
+    }
+
+    backgroundImageSaved = records.some(record => record.id === BACKGROUND_KEY);
+    const decoded = await Promise.allSettled(records.map(record => decodeStoredImage(record.blob)));
+    records.forEach((record, index) => {
+        const result = decoded[index];
+        if (result.status !== "fulfilled") {
+            failed = true;
+        } else if (record.id === BACKGROUND_KEY) {
+            backgroundImage = result.value;
+            updateBackgroundCanvas();
+        } else {
+            addImageToPalette(record, result.value);
+        }
+    });
+
+    const button = shapePalette.querySelector(`[data-shape="${currentShape}"]`);
+    if (button) {
+        updateShapeSelection(button, currentShape);
+    } else {
+        updateShapeSelection(shapePalette.querySelector('[data-shape="circle"]'), "circle");
+    }
+    requestDraw();
+    if (failed) imageStatus.textContent = "保存した画像の一部または全部を復元できませんでした。";
+}
 
 // ====================
 // 図形パレット
@@ -809,29 +941,21 @@ shapePalette.addEventListener(
         const deleteButton =
             event.target.closest(".delete-image");
 
-        // 画像削除
         if (deleteButton) {
-
-            const button =
-                deleteButton.closest(".image-button");
-
-            const shape =
-                button.dataset.shape;
-
-            const index =
-                parseInt(
-                    shape.replace("image-", "")
-                );
-
-            // 画像を削除
-            customImages[index] = null;
-
-            // ボタンを削除
-            button.remove();
-
-            if (currentShape === shape) {
-                selectShape(shapePalette.querySelector('[data-shape="circle"]'), "circle");
-            }
+            if (resetting) return;
+            const button = deleteButton.closest(".image-button");
+            const shape = button.dataset.shape;
+            queueImageWork(async () => {
+                const entry = customImages.get(shape);
+                if (!entry) return;
+                if (entry.id !== null) await imageTransaction("readwrite", store => store.delete(entry.id));
+                customImages.delete(shape);
+                button.remove();
+                URL.revokeObjectURL(entry.image.src);
+                if (currentShape === shape) {
+                    selectShape(shapePalette.querySelector('[data-shape="circle"]'), "circle");
+                }
+            });
             return;
         }
 
@@ -871,99 +995,11 @@ shapePalette.addEventListener(
 // 画像追加
 // ====================
 
-imageInput.addEventListener(
-    "change",
-    event => {
-
-        const file =
-            event.target.files[0];
-
-        if (!file) return;
-
-
-        const image =
-            new Image();
-
-
-        image.onload = () => {
-
-            const index =
-                customImages.length;
-
-
-            // 画像を保存
-            customImages.push(
-                image
-            );
-
-
-            // ====================
-            // パレットボタン作成
-            // ====================
-
-            const button =
-                document.createElement(
-                    "button"
-                );
-
-            button.className = "shape-button image-button";
-            button.type = "button";
-            button.setAttribute("aria-label", file.name);
-
-            const deleteButton =
-                document.createElement("span");
-
-            deleteButton.className =
-                "delete-image";
-
-            deleteButton.textContent =
-                "×";
-
-            button.dataset.shape =
-                "image-" + index;
-
-
-            // サムネイル
-            const thumbnail =
-                document.createElement(
-                    "img"
-                );
-
-            thumbnail.src = image.src;
-            thumbnail.alt = "";
-
-
-            button.appendChild(
-                thumbnail
-            );
-
-            button.appendChild(
-                deleteButton
-            );
-
-            // ＋の前に追加
-            shapePalette.insertBefore(
-                button,
-                addImageButton
-            );
-
-
-            // 追加した画像を選択
-            selectShape(
-                button,
-                "image-" + index
-            );
-        };
-
-
-        image.src =
-            URL.createObjectURL(file);
-
-
-        // 同じ画像をもう一度選べるようにする
-        imageInput.value = "";
-    }
-);
+imageInput.addEventListener("change", () => {
+    const file = imageInput.files[0];
+    imageInput.value = "";
+    if (file && !resetting) queueImageWork(() => addShapeImage(file));
+});
 
 
 // ====================
@@ -1141,70 +1177,48 @@ transparentBackgroundButton.addEventListener("click", () => {
     saveSettings();
 });
 
-removeBackgroundImage.addEventListener(
-    "click",
-    () => {
-
+removeBackgroundImage.addEventListener("click", () => {
+    if (resetting) return;
+    queueImageWork(async () => {
+        if (!backgroundImage && !backgroundImageSaved) return;
+        if (backgroundImageSaved) await imageTransaction("readwrite", store => store.delete(BACKGROUND_KEY));
+        if (backgroundImage) URL.revokeObjectURL(backgroundImage.src);
         backgroundImage = null;
-
-        backgroundImageInput.value = "";
-
-        backgroundCtx.clearRect(
-            0,
-            0,
-            backgroundCanvas.width,
-            backgroundCanvas.height
-        );
-
+        backgroundImageSaved = false;
         requestDraw();
-    }
-);
+    });
+});
 
-// ====================
-// 背景画像
-// ====================
+backgroundImageInput.addEventListener("change", () => {
+    const file = backgroundImageInput.files[0];
+    backgroundImageInput.value = "";
+    if (!file || resetting) return;
 
-backgroundImageInput.addEventListener(
-    "change",
-    event => {
+    queueImageWork(async () => {
+        const image = await decodeStoredImage(file);
+        try {
+            await imageTransaction("readwrite", store => store.put({ id: BACKGROUND_KEY, blob: file }));
+            backgroundImageSaved = true;
+        } catch {
+            if (backgroundImageSaved) {
+                URL.revokeObjectURL(image.src);
+                throw new Error("Could not replace the saved background");
+            }
+            imageStatus.textContent = "背景画像を保存できませんでした。このページを開いている間は使用できます。";
+        }
 
-        const file =
-            event.target.files[0];
-
-        if (!file) return;
-
-
-        const image =
-            new Image();
-
-
-        image.onload = () => {
-
-            backgroundImage =
-                image;
-
-            // 背景画像のサイズをCanvasサイズにする
-            canvasWidthInput.value =
-                image.naturalWidth;
-
-            canvasHeightInput.value =
-                image.naturalHeight;
-
-            transparentBackground =
-                false;
-
-            canvas.classList.remove("transparent");
-            const sameSize = canvas.width === image.naturalWidth && canvas.height === image.naturalHeight;
-            setCanvasSize();
-            if (sameSize) updateBackgroundCanvas();
-            requestDraw();
-            saveSettings();
-        };
-
-        image.src =
-            URL.createObjectURL(file);
-    }
-);
+        if (backgroundImage) URL.revokeObjectURL(backgroundImage.src);
+        backgroundImage = image;
+        canvasWidthInput.value = image.naturalWidth;
+        canvasHeightInput.value = image.naturalHeight;
+        transparentBackground = false;
+        const sameSize = canvas.width === image.naturalWidth && canvas.height === image.naturalHeight;
+        setCanvasSize();
+        if (sameSize) updateBackgroundCanvas();
+        requestDraw();
+        saveSettings();
+    });
+});
 
 // ====================
 // PNG保存
@@ -1244,17 +1258,22 @@ downloadButton.addEventListener(
 const resetSettingsButton =
     document.getElementById("resetSettings");
 
-resetSettingsButton.addEventListener(
-    "click",
-    () => {
-
-        localStorage.removeItem(
-            SETTINGS_KEY
-        );
-
-        location.reload();
-    }
-);
+resetSettingsButton.addEventListener("click", () => {
+    if (resetting) return;
+    resetting = true;
+    resetSettingsButton.disabled = true;
+    queueImageWork(async () => {
+        try {
+            await imageTransaction("readwrite", store => store.clear());
+            localStorage.removeItem(SETTINGS_KEY);
+            location.reload();
+        } catch {
+            resetting = false;
+            resetSettingsButton.disabled = false;
+            imageStatus.textContent = "保存画像を削除できなかったため、リセットを中止しました。";
+        }
+    });
+});
 
 
 // ====================
@@ -1264,7 +1283,7 @@ resetSettingsButton.addEventListener(
 syncGradientControls();
 gapScaleControls.disabled = linkGapToShape.checked;
 const selectedButton = shapePalette.querySelector(`[data-shape="${currentShape}"]`);
-selectedButton.classList.add("selected");
-selectedButton.setAttribute("aria-pressed", "true");
+if (selectedButton) updateShapeSelection(selectedButton, currentShape);
 setCanvasSize();
 render();
+queueImageWork(restoreImages);
