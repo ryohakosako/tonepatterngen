@@ -53,6 +53,35 @@
           </div>
       </section>
 
+      <section class="panel" aria-labelledby="scale-heading">
+        <h2 id="scale-heading">図形の縦横比</h2>
+        <div class="setting-row">
+          <label for="shapeScaleX">横倍率（X）</label>
+          <input type="range" id="shapeScaleX" min="10" max="400" value="100">
+          <div class="number-field">
+            <input type="number" id="shapeScaleXNumber" min="10" max="400" value="100" aria-label="横倍率（X）（%）">
+            <span aria-hidden="true">%</span>
+          </div>
+        </div>
+        <div class="setting-row">
+          <label for="shapeScaleY">縦倍率（Y）</label>
+          <input type="range" id="shapeScaleY" min="10" max="400" value="100">
+          <div class="number-field">
+            <input type="number" id="shapeScaleYNumber" min="10" max="400" value="100" aria-label="縦倍率（Y）（%）">
+            <span aria-hidden="true">%</span>
+          </div>
+        </div>
+        <form id="shapeRatioForm" class="canvas-size" aria-label="横と縦の整数比">
+          <label>横比 <input type="number" id="shapeRatioX" min="1" required placeholder="16"></label>
+          <label>縦比 <input type="number" id="shapeRatioY" min="1" required placeholder="9"></label>
+          <button type="submit">比率を適用</button>
+        </form>
+        <div class="inline-row">
+          <label class="toggle"><input type="checkbox" id="lockShapeRatio"> 縦横比を固定</label>
+          <button type="button" id="resetShapeScale">100%に戻す</button>
+        </div>
+      </section>
+
       <section class="panel" aria-labelledby="layout-heading">
         <h2 id="layout-heading">並び</h2>
           <div class="setting-row">

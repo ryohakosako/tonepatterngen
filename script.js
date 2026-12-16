@@ -8,6 +8,10 @@ const [gradientStartSize, gradientEndSize, gradientAngle, gradientStartPosition,
     ["gradientStartSize", "gradientEndSize", "gradientAngle", "gradientStartPosition", "gradientEndPosition"]
         .map(id => document.getElementById(id));
 const rangeInputs = [...document.querySelectorAll('input[type="range"]')];
+const shapeScaleX = document.getElementById("shapeScaleX");
+const shapeScaleY = document.getElementById("shapeScaleY");
+const lockShapeRatio = document.getElementById("lockShapeRatio");
+let lockedShapeRatio = 1;
 const sizeNumber = document.getElementById("sizeNumber");
 
 // ====================
@@ -296,6 +300,10 @@ function saveSettings() {
             shapeOpacityInput.value,
 
         currentShape,
+        shapeScaleX: shapeScaleX.value,
+        shapeScaleY: shapeScaleY.value,
+        lockShapeRatio: lockShapeRatio.checked,
+        lockedShapeRatio,
         gradientEnabled: gradientEnabled.checked,
         ...Object.fromEntries(gradientInputs.map(input => [input.id, input.value])),
     };
@@ -324,6 +332,12 @@ function loadSettings() {
         return;
     }
     if (!settings || typeof settings !== "object") return;
+
+    if (settings.shapeScaleX !== undefined) shapeScaleX.value = settings.shapeScaleX;
+    if (settings.shapeScaleY !== undefined) shapeScaleY.value = settings.shapeScaleY;
+    lockShapeRatio.checked = settings.lockShapeRatio === true;
+    lockedShapeRatio = settings.lockedShapeRatio >= 0.025 && settings.lockedShapeRatio <= 40
+        ? Number(settings.lockedShapeRatio) : shapeScaleY.valueAsNumber / shapeScaleX.valueAsNumber;
 
     gradientEnabled.checked = settings.gradientEnabled === true;
     for (const input of gradientInputs) {
@@ -671,7 +685,11 @@ function draw() {
     }
 
     // A rotated shape fits within the diagonal of its nominal square.
-    const margin = (useGradient ? Math.max(startSize, endSize) : size) * Math.SQRT1_2;
+    const scaleX = shapeScaleX.valueAsNumber / 100;
+    const scaleY = shapeScaleY.valueAsNumber / 100;
+    const scaled = scaleX !== 1 || scaleY !== 1;
+    const maxSize = useGradient ? Math.max(startSize, endSize) : size;
+    const margin = maxSize * Math.hypot(scaleX, scaleY) / 2;
     patternCtx.fillStyle = colorInput.value;
     patternCtx.globalAlpha = (currentShape.startsWith("image-")
         ? shapeOpacityInput.valueAsNumber : colorOpacityInput.valueAsNumber) / 100;
@@ -705,6 +723,7 @@ function draw() {
                 ? shapeAngle + (Math.random() * 2 - 1) * Math.PI * randomAmount
                 : shapeAngle;
             if (rotation) patternCtx.rotate(rotation);
+            if (scaled) patternCtx.scale(scaleX, scaleY);
             drawShape(patternCtx, shapeSize, currentShape);
             patternCtx.restore();
         }
@@ -929,28 +948,94 @@ function syncGradientControls() {
     sizeNumber.disabled = gradientEnabled.checked;
 }
 
+function syncRange(input) {
+    if (lockShapeRatio.checked && (input === shapeScaleX || input === shapeScaleY)) {
+        const other = input === shapeScaleX ? shapeScaleY : shapeScaleX;
+        const ratio = input === shapeScaleX ? lockedShapeRatio : 1 / lockedShapeRatio;
+        const min = Math.max(Number(input.min), Math.ceil(Number(other.min) / ratio - 1e-9));
+        const max = Math.min(Number(input.max), Math.floor(Number(other.max) / ratio + 1e-9));
+        input.value = Math.max(min, Math.min(max, input.valueAsNumber));
+        other.value = Math.round(input.valueAsNumber * ratio);
+        document.getElementById(other.id + "Number").value = other.value;
+    }
+    document.getElementById(input.id + "Number").value = input.value;
+    requestDraw();
+    saveSettings();
+}
+
+lockShapeRatio.addEventListener("change", () => {
+    lockedShapeRatio = shapeScaleY.valueAsNumber / shapeScaleX.valueAsNumber;
+    saveSettings();
+});
+
+// 約分した横・縦の整数に同じ係数を掛け、既存の倍率範囲に収める。
+function getRatioScales(x, y) {
+    if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || x < 1 || y < 1) return null;
+
+    let divisor = x;
+    let remainder = y;
+    while (remainder) {
+        [divisor, remainder] = [remainder, divisor % remainder];
+    }
+
+    const horizontal = x / divisor;
+    const vertical = y / divisor;
+    const smaller = Math.min(horizontal, vertical);
+    const lower = Math.ceil(Number(shapeScaleX.min) / smaller);
+    const upper = Math.floor(Number(shapeScaleX.max) / Math.max(horizontal, vertical));
+    if (lower > upper) return null;
+
+    const factor = Math.max(lower, Math.min(upper, Math.round(100 / smaller)));
+    return [horizontal * factor, vertical * factor];
+}
+
+const shapeRatioForm = document.getElementById("shapeRatioForm");
+const shapeRatioX = document.getElementById("shapeRatioX");
+const shapeRatioY = document.getElementById("shapeRatioY");
+
+shapeRatioForm.addEventListener("input", () => shapeRatioY.setCustomValidity(""));
+shapeRatioForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const scales = getRatioScales(shapeRatioX.valueAsNumber, shapeRatioY.valueAsNumber);
+    if (!scales) {
+        shapeRatioY.setCustomValidity("この整数比は倍率10～400%で正確に表せません。");
+        shapeRatioY.reportValidity();
+        return;
+    }
+
+    const [horizontal, vertical] = scales;
+    shapeScaleX.value = horizontal;
+    shapeScaleY.value = vertical;
+    lockedShapeRatio = vertical / horizontal;
+    document.getElementById("shapeScaleXNumber").value = shapeScaleX.value;
+    syncRange(shapeScaleY);
+});
+
+document.getElementById("resetShapeScale").addEventListener("click", () => {
+    shapeScaleX.value = "100";
+    shapeScaleY.value = "100";
+    lockedShapeRatio = 1;
+    document.getElementById("shapeScaleXNumber").value = shapeScaleX.value;
+    syncRange(shapeScaleY);
+});
+
 for (const input of rangeInputs) {
     const number = document.getElementById(input.id + "Number");
     number.value = input.value;
 
     input.addEventListener("input", () => {
-        number.value = input.value;
-        requestDraw();
-        saveSettings();
+        syncRange(input);
     });
 
     number.addEventListener("input", () => {
         if (!number.validity.valid || number.value === "") return;
         input.value = number.value;
-        requestDraw();
-        saveSettings();
+        syncRange(input);
     });
 
     number.addEventListener("change", () => {
         if (number.value !== "") input.value = number.value;
-        number.value = input.value;
-        requestDraw();
-        saveSettings();
+        syncRange(input);
     });
 }
 
