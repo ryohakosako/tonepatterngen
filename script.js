@@ -12,6 +12,14 @@ const shapeScaleX = document.getElementById("shapeScaleX");
 const shapeScaleY = document.getElementById("shapeScaleY");
 const lockShapeRatio = document.getElementById("lockShapeRatio");
 let lockedShapeRatio = 1;
+const gapScaleX = document.getElementById("gapScaleX");
+const gapScaleY = document.getElementById("gapScaleY");
+const lockGapRatio = document.getElementById("lockGapRatio");
+const linkGapToShape = document.getElementById("linkGapToShape");
+const gapScaleControls = document.getElementById("gapScaleControls");
+const effectiveGap = document.getElementById("effectiveGap");
+const gapFormatter = new Intl.NumberFormat("ja", { maximumFractionDigits: 2 });
+let lockedGapRatio = 1;
 const sizeNumber = document.getElementById("sizeNumber");
 
 // ====================
@@ -304,6 +312,11 @@ function saveSettings() {
         shapeScaleY: shapeScaleY.value,
         lockShapeRatio: lockShapeRatio.checked,
         lockedShapeRatio,
+        gapScaleX: gapScaleX.value,
+        gapScaleY: gapScaleY.value,
+        lockGapRatio: lockGapRatio.checked,
+        linkGapToShape: linkGapToShape.checked,
+        lockedGapRatio,
         gradientEnabled: gradientEnabled.checked,
         ...Object.fromEntries(gradientInputs.map(input => [input.id, input.value])),
     };
@@ -338,6 +351,13 @@ function loadSettings() {
     lockShapeRatio.checked = settings.lockShapeRatio === true;
     lockedShapeRatio = settings.lockedShapeRatio >= 0.025 && settings.lockedShapeRatio <= 40
         ? Number(settings.lockedShapeRatio) : shapeScaleY.valueAsNumber / shapeScaleX.valueAsNumber;
+
+    if (settings.gapScaleX !== undefined) gapScaleX.value = settings.gapScaleX;
+    if (settings.gapScaleY !== undefined) gapScaleY.value = settings.gapScaleY;
+    lockGapRatio.checked = settings.lockGapRatio === true;
+    linkGapToShape.checked = settings.linkGapToShape === true;
+    lockedGapRatio = settings.lockedGapRatio >= 0.025 && settings.lockedGapRatio <= 40
+        ? Number(settings.lockedGapRatio) : gapScaleY.valueAsNumber / gapScaleX.valueAsNumber;
 
     gradientEnabled.checked = settings.gradientEnabled === true;
     for (const input of gradientInputs) {
@@ -659,6 +679,9 @@ function draw() {
 
     const size = sizeInput.valueAsNumber;
     const gap = gapInput.valueAsNumber;
+    const gapX = gap * (linkGapToShape.checked ? shapeScaleX : gapScaleX).valueAsNumber / 100;
+    const gapY = gap * (linkGapToShape.checked ? shapeScaleY : gapScaleY).valueAsNumber / 100;
+    effectiveGap.textContent = `実際の間隔　横 ${gapFormatter.format(gapX)} px ／ 縦 ${gapFormatter.format(gapY)} px`;
     const gridAngle = gridAngleInput.valueAsNumber * Math.PI / 180;
     const shapeAngle = shapeAngleInput.valueAsNumber * Math.PI / 180;
     const randomAmount = randomRotationInput.valueAsNumber / 100;
@@ -694,18 +717,21 @@ function draw() {
     patternCtx.globalAlpha = (currentShape.startsWith("image-")
         ? shapeOpacityInput.valueAsNumber : colorOpacityInput.valueAsNumber) / 100;
 
-    const maxX = Math.ceil(canvas.width / gap);
-    const maxY = Math.ceil(canvas.height / gap);
+    // Project the visible area, including glyph overflow, onto the rotated grid axes.
+    const visibleX = cx + margin;
+    const visibleY = cy + margin;
+    const maxX = Math.floor((visibleX * Math.abs(cos) + visibleY * Math.abs(sin)) / gapX);
+    const maxY = Math.floor((visibleX * Math.abs(sin) + visibleY * Math.abs(cos)) / gapY);
 
     for (let ix = -maxX; ix <= maxX; ix++) {
-        const x = ix * gap;
+        const x = ix * gapX;
 
         for (let iy = -maxY; iy <= maxY; iy++) {
-            const y = iy * gap;
+            const y = iy * gapY;
             const rx = x * cos - y * sin;
             const ry = x * sin + y * cos;
 
-            if (Math.abs(rx) > cx + margin || Math.abs(ry) > cy + margin) continue;
+            if (Math.abs(rx) > visibleX || Math.abs(ry) > visibleY) continue;
 
             let shapeSize = size;
             if (useGradient) {
@@ -948,15 +974,22 @@ function syncGradientControls() {
     sizeNumber.disabled = gradientEnabled.checked;
 }
 
+function syncLockedScales(input, x, y, lockedRatio) {
+    const other = input === x ? y : x;
+    const ratio = input === x ? lockedRatio : 1 / lockedRatio;
+    const min = Math.max(Number(input.min), Math.ceil(Number(other.min) / ratio - 1e-9));
+    const max = Math.min(Number(input.max), Math.floor(Number(other.max) / ratio + 1e-9));
+    input.value = Math.max(min, Math.min(max, input.valueAsNumber));
+    other.value = Math.round(input.valueAsNumber * ratio);
+    document.getElementById(other.id + "Number").value = other.value;
+}
+
 function syncRange(input) {
     if (lockShapeRatio.checked && (input === shapeScaleX || input === shapeScaleY)) {
-        const other = input === shapeScaleX ? shapeScaleY : shapeScaleX;
-        const ratio = input === shapeScaleX ? lockedShapeRatio : 1 / lockedShapeRatio;
-        const min = Math.max(Number(input.min), Math.ceil(Number(other.min) / ratio - 1e-9));
-        const max = Math.min(Number(input.max), Math.floor(Number(other.max) / ratio + 1e-9));
-        input.value = Math.max(min, Math.min(max, input.valueAsNumber));
-        other.value = Math.round(input.valueAsNumber * ratio);
-        document.getElementById(other.id + "Number").value = other.value;
+        syncLockedScales(input, shapeScaleX, shapeScaleY, lockedShapeRatio);
+    }
+    if (lockGapRatio.checked && (input === gapScaleX || input === gapScaleY)) {
+        syncLockedScales(input, gapScaleX, gapScaleY, lockedGapRatio);
     }
     document.getElementById(input.id + "Number").value = input.value;
     requestDraw();
@@ -965,6 +998,17 @@ function syncRange(input) {
 
 lockShapeRatio.addEventListener("change", () => {
     lockedShapeRatio = shapeScaleY.valueAsNumber / shapeScaleX.valueAsNumber;
+    saveSettings();
+});
+
+lockGapRatio.addEventListener("change", () => {
+    lockedGapRatio = gapScaleY.valueAsNumber / gapScaleX.valueAsNumber;
+    saveSettings();
+});
+
+linkGapToShape.addEventListener("change", () => {
+    gapScaleControls.disabled = linkGapToShape.checked;
+    requestDraw();
     saveSettings();
 });
 
@@ -1209,6 +1253,7 @@ resetSettingsButton.addEventListener(
 // ====================
 
 syncGradientControls();
+gapScaleControls.disabled = linkGapToShape.checked;
 const selectedButton = shapePalette.querySelector(`[data-shape="${currentShape}"]`);
 selectedButton.classList.add("selected");
 selectedButton.setAttribute("aria-pressed", "true");

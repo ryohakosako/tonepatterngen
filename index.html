@@ -100,6 +100,27 @@
               <span aria-hidden="true">°</span>
             </div>
           </div>
+        <label class="toggle"><input type="checkbox" id="linkGapToShape"> 図形と間隔の倍率を連動</label>
+        <fieldset id="gapScaleControls" aria-label="間隔の縦横倍率">
+          <div class="setting-row">
+            <label for="gapScaleX">横間隔倍率（X）</label>
+            <input type="range" id="gapScaleX" min="10" max="400" value="100">
+            <div class="number-field">
+              <input type="number" id="gapScaleXNumber" min="10" max="400" value="100" aria-label="横間隔倍率（X）（%）">
+              <span aria-hidden="true">%</span>
+            </div>
+          </div>
+          <div class="setting-row">
+            <label for="gapScaleY">縦間隔倍率（Y）</label>
+            <input type="range" id="gapScaleY" min="10" max="400" value="100">
+            <div class="number-field">
+              <input type="number" id="gapScaleYNumber" min="10" max="400" value="100" aria-label="縦間隔倍率（Y）（%）">
+              <span aria-hidden="true">%</span>
+            </div>
+          </div>
+          <label class="toggle"><input type="checkbox" id="lockGapRatio"> 間隔の縦横比を固定</label>
+        </fieldset>
+        <output id="effectiveGap" class="field-note"></output>
       </section>
 
       <section class="panel" aria-labelledby="gradient-heading">
